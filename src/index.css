@@ -1,0 +1,23 @@
+@import "tailwindcss";
+
+@keyframes flicker {
+  0%, 100% { transform: scale(1) rotate(-1deg); opacity: 0.92; }
+  25% { transform: scale(1.06, 0.95) rotate(1.5deg); opacity: 1; }
+  50% { transform: scale(0.96, 1.04) rotate(-2deg); opacity: 0.85; }
+  75% { transform: scale(1.04, 0.98) rotate(1deg); opacity: 0.98; }
+}
+
+@keyframes floatUp {
+  0% { transform: translateY(0px) translateX(0px); opacity: 0; }
+  50% { opacity: 0.8; }
+  100% { transform: translateY(-120px) translateX(25px); opacity: 0; }
+}
+
+.animate-candle {
+  animation: flicker 2.8s infinite ease-in-out;
+  transform-origin: bottom center;
+}
+
+.animate-particle {
+  animation: floatUp 6s infinite ease-in-out;
+}
