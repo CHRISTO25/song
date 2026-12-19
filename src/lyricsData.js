@@ -2,7 +2,7 @@ export const songMetadata = {
   title: "NEBULA CANDLELIGHT",
   artist: "CyberSoul // Neural Audio Stream",
   // Change this link manually whenever you want to update the song:
-  youtubeUrl: "https://youtu.be/AcdylHwugeA?si=crtv-Bk0Lt1qY5hA",
+  youtubeUrl: "https://youtu.be/KKCTFSKoWmE",
 };
 
 export const lyricsData = [
