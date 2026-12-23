@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { songMetadata, lyricsData } from "./lyricsData";
+import Admin from "./Admin";
 
 /*
   CANDLELIGHT  -  next level edition
@@ -21,15 +22,23 @@ import { songMetadata, lyricsData } from "./lyricsData";
     - Working gramophone: spinning record with sheen, tonearm tracks the song, horn pulses, sound rings, notes
     - Vinyl crackle, synthesized sound effects (Web Audio, no files needed)
 */
-const META = songMetadata || {};
-const LYRICS = Array.isArray(lyricsData) ? lyricsData : [];
-const {
-  youtubeUrl = "",
-  audioUrl = "",
-  ladyVideo = "/lady.mp4",
-  ladyImage = "/lady.jpg",
-} = META;
-const videoId = youtubeUrl.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/)?.[1];
+const FILE_META = songMetadata || {};
+const FILE_LYRICS = Array.isArray(lyricsData) ? lyricsData : [];
+const { ladyVideo = "/lady.mp4", ladyImage = "/lady.jpg" } = FILE_META;
+const idOf = (url = "") => url.match(/(?:v=|youtu\.be\/|embed\/|shorts\/|live\/)([\w-]{11})/)?.[1];
+
+/* the song in lyricsData.js is only the starting song, until one is saved in the admin panel */
+const FILE_SONG = {
+  youtubeUrl: FILE_META.youtubeUrl || "", videoId: idOf(FILE_META.youtubeUrl), audioUrl: FILE_META.audioUrl || "",
+  title: FILE_META.title || "", artist: FILE_META.artist || "", lyrics: FILE_LYRICS, updatedAt: 0,
+};
+let META = FILE_SONG, LYRICS = FILE_SONG.lyrics; /* whatever is playing now */
+const applySong = (song) => { META = song; LYRICS = song.lyrics; };
+/* a saved song with no lyrics, same video as the file: keep the file's lyrics */
+const fromServer = (d) => ({
+  ...d, audioUrl: "",
+  lyrics: d.lyrics?.length ? d.lyrics : d.videoId === FILE_SONG.videoId ? FILE_LYRICS : [],
+});
 
 /* ---------- small helpers ---------- */
 const store = {
@@ -117,11 +126,14 @@ function makeSfx() {
 /* =========================================================
    Audio engine: HTML audio (+ Web Audio analyser) or hidden YouTube
    ========================================================= */
-function useEngine(hostRef) {
+function useEngine(hostRef, song) {
+  const songRef = useRef(song), loaded = useRef(""), ready = useRef(false);
+  songRef.current = song;
+  const useAudio = !!song.audioUrl;
   const yt = useRef(null), au = useRef(null), ctx = useRef(null), an = useRef(null), buf = useRef(null);
   const want = useRef(false), volRef = useRef(store.get("vol", 0.8)), mutedRef = useRef(false);
   const A = useRef({}).current;
-  const [st, setSt] = useState({ ready: false, playing: false, error: videoId || audioUrl ? "" : "Add youtubeUrl or audioUrl in lyricsData.js." });
+  const [st, setSt] = useState({ ready: false, playing: false, error: "" });
   const [volume, setVolumeState] = useState(volRef.current);
   const [muted, setMuted] = useState(false);
 
@@ -177,8 +189,10 @@ function useEngine(hostRef) {
 
   useEffect(() => {
     let alive = true, timer;
+    setSt((s) => ({ ...s, ready: false, playing: false }));
     const set = (p) => alive && setSt((s) => ({ ...s, ...p }));
-    if (audioUrl) {
+    if (useAudio) {
+      const audioUrl = songRef.current.audioUrl;
       const a = new Audio();
       a.crossOrigin = "anonymous"; a.preload = "auto"; a.src = audioUrl;
       a.addEventListener("canplay", () => set({ ready: true }));
@@ -189,17 +203,23 @@ function useEngine(hostRef) {
       au.current = a; A.apply();
       return () => { alive = false; a.pause(); a.removeAttribute("src"); a.load(); ctx.current?.close?.(); ctx.current = an.current = buf.current = null; au.current = null; };
     }
-    if (!videoId) return undefined;
     const init = () => {
       if (!alive) return;
-      if (!window.YT?.Player) { timer = setTimeout(init, 200); return; }
+      const videoId = songRef.current.videoId;
+      if (!window.YT?.Player || !videoId) { timer = setTimeout(init, 200); return; }
+      loaded.current = videoId;
       const el = document.createElement("div");
       hostRef.current.appendChild(el);
       yt.current = new window.YT.Player(el, {
         width: "200", height: "200", videoId,
         playerVars: { playsinline: 1, rel: 0, controls: 0, disablekb: 1 },
         events: {
-          onReady: () => { set({ ready: true }); A.apply(); if (want.current) yt.current.playVideo(); },
+          onReady: () => {
+            ready.current = true; set({ ready: true }); A.apply();
+            const id = songRef.current.videoId;
+            if (id !== loaded.current) { loaded.current = id; yt.current[want.current ? "loadVideoById" : "cueVideoById"](id); }
+            else if (want.current) yt.current.playVideo();
+          },
           onStateChange: (e) => set({ playing: e.data === 1 }),
           onError: () => set({ error: "YouTube won't play this audio here. Try another link or use audioUrl." }),
         },
@@ -211,8 +231,16 @@ function useEngine(hostRef) {
       document.body.appendChild(s);
     }
     init();
-    return () => { alive = false; clearTimeout(timer); yt.current?.destroy?.(); yt.current = null; };
-  }, [A, hostRef]);
+    return () => { alive = false; clearTimeout(timer); yt.current?.destroy?.(); yt.current = null; ready.current = false; hostRef.current?.replaceChildren(); };
+  }, [A, hostRef, useAudio]);
+
+  /* a new link was saved: swap the video in the same player */
+  useEffect(() => {
+    setSt((s) => ({ ...s, error: "" }));
+    if (useAudio || !ready.current || !song.videoId || song.videoId === loaded.current) return;
+    loaded.current = song.videoId;
+    yt.current[want.current ? "loadVideoById" : "cueVideoById"](song.videoId);
+  }, [song.videoId, useAudio]);
 
   A.ready = st.ready; A.playing = st.playing; A.error = st.error; A.volume = volume; A.muted = muted;
   return A;
@@ -599,7 +627,12 @@ const IBolt = () => <Ic><path d="M13 2L5 14h6l-1 8 8-12h-6z" /></Ic>;
 export default function App() {
   const roomRef = useRef(null), canvasRef = useRef(null), hostRef = useRef(null);
   const seekRef = useRef(null), tcur = useRef(null), tdur = useRef(null), lyricRef = useRef(null), listRef = useRef(null);
-  const api = useEngine(hostRef);
+  const [song, setSong] = useState(FILE_SONG);
+  const api = useEngine(hostRef, song);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const adminRef = useRef(false);
+  adminRef.current = adminOpen;
+  const songStamp = useRef(0);
 
   const [open, setOpen] = useState(false);
   const [lit, setLit] = useState(false);
@@ -630,6 +663,25 @@ export default function App() {
 
   useEffect(() => store.set("settings", S), [S]);
 
+  /* ---------- the current song comes from /api/song, checked again so other devices update too ---------- */
+  const receiveSong = useCallback((d) => {
+    if (!d?.videoId || d.updatedAt <= songStamp.current) return false;
+    songStamp.current = d.updatedAt;
+    const next = fromServer(d);
+    applySong(next); setSong(next); setLine(0);
+    return true;
+  }, []);
+  useEffect(() => {
+    const check = async () => {
+      if (document.visibilityState !== "visible") return;
+      try { const r = await fetch("/api/song"); if (r.ok) receiveSong(await r.json()); } catch { /* offline: keep playing */ }
+    };
+    check();
+    const every = setInterval(check, 30000);
+    document.addEventListener("visibilitychange", check);
+    return () => { clearInterval(every); document.removeEventListener("visibilitychange", check); };
+  }, [receiveSong]);
+
   const flash = useCallback((m) => { setToast(m); clearTimeout(toastT.current); toastT.current = setTimeout(() => setToast(""), 2200); }, []);
   const poke = useCallback(() => { setIdle(false); clearTimeout(idleT.current); idleT.current = setTimeout(() => setIdle(true), 4000); }, []);
   useEffect(() => { poke(); return () => { clearTimeout(idleT.current); clearTimeout(toastT.current); }; }, [poke]);
@@ -653,6 +705,12 @@ export default function App() {
   const toggleCandle = () => {
     if (!openRef.current) { light(); return; }
     if (litRef.current) blow(); else startMatch();
+  };
+
+  /* ---------- admin pressed Done: play the new song ---------- */
+  const songSaved = (d) => {
+    receiveSong(d); setAdminOpen(false); flash("Song updated");
+    if (!openRef.current) light(); else api.play();
   };
 
   /* ---------- sound effect levels follow settings ---------- */
@@ -688,7 +746,7 @@ export default function App() {
     const sh = document.createElement("canvas"), sx = sh.getContext("2d");
     const SC = 0.3;
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    let W = 0, H = 0, dpr = 1, raf, last = performance.now(), lvlS = 0, lastIdx = -2, lastSec = -1, on = 0;
+    let shownLyrics = null, W = 0, H = 0, dpr = 1, raf, last = performance.now(), lvlS = 0, lastIdx = -2, lastSec = -1, on = 0;
     let dollPh = 0, spinA = 0, spinV = 0, eng = 0, nextNote = 0, nextRing = 0, bolt = null, nextBolt = performance.now() / 1000 + 14;
     const dust = Array.from({ length: 110 }, () => ({ x: Math.random(), y: Math.random(), z: Math.random(), ph: Math.random() * 6.28 }));
     const streaks = Array.from({ length: 260 }, (_, i) => ({ x: Math.random(), y: Math.random(), b: i % 3, l: rnd(0.025, 0.06), z: Math.random() }));
@@ -976,7 +1034,7 @@ export default function App() {
 
       /* lyrics sync + word-by-word fill */
       const idx = Math.max(0, lineAt(tm));
-      if (idx !== lastIdx) { lastIdx = idx; setLine(idx); }
+      if (idx !== lastIdx || shownLyrics !== LYRICS) { shownLyrics = LYRICS; lastIdx = idx; setLine(idx); }
       const ln = LYRICS[idx];
       if (ln && lyricRef.current) {
         const nx = LYRICS[idx + 1], end = nx ? nx.time : ln.time + 5;
@@ -1011,7 +1069,7 @@ export default function App() {
       Object.entries(h).forEach(([k, fn]) => { try { navigator.mediaSession.setActionHandler(k, fn); } catch { /* not supported */ } });
     } catch { /* ignore */ }
     return undefined;
-  }, [api]);
+  }, [api, song]);
   useEffect(() => { if ("mediaSession" in navigator) navigator.mediaSession.playbackState = api.playing ? "playing" : "paused"; }, [api.playing]);
 
   /* ---------- keep the screen awake while playing ---------- */
@@ -1027,7 +1085,7 @@ export default function App() {
   useEffect(() => {
     const base = META.title ? `${META.title}${META.artist ? " - " + META.artist : ""}` : "Candlelight";
     document.title = api.playing ? `Now playing: ${base}` : base;
-  }, [api.playing]);
+  }, [api.playing, song]);
 
   /* ---------- parallax: pointer + device tilt ---------- */
   useEffect(() => {
@@ -1067,7 +1125,7 @@ export default function App() {
   /* ---------- keyboard ---------- */
   useEffect(() => {
     const k = (e) => {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (adminRef.current || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       const tag = e.target.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA") return;
       if (tag === "BUTTON" && (e.key === " " || e.key === "Enter")) return;
@@ -1197,10 +1255,15 @@ export default function App() {
         onKeyDown={handleKey}
       />
 
-      <header>
-        <h1>{META.title}</h1>
-        <p>{META.artist}</p>
-      </header>
+      <nav className="nav">
+        <div className="brand">
+          <h1>{META.title || "Candlelight"}</h1>
+          <p>{META.artist}</p>
+        </div>
+        <button className="chip" onClick={() => setAdminOpen(true)}>Admin</button>
+      </nav>
+
+      {adminOpen && <Admin song={song} onClose={() => setAdminOpen(false)} onSaved={songSaved} />}
 
       <div className="lyrics" style={{ "--ls": S.size }}>
         {LYRICS.length ? (
@@ -1214,7 +1277,7 @@ export default function App() {
             <p className="side">{LYRICS[line + 1]?.text}</p>
           </>
         ) : (
-          <p className="side">No lyrics found. Add lines to lyricsData in lyricsData.js.</p>
+          <p className="side">No lyrics for this song yet.</p>
         )}
       </div>
 
@@ -1355,10 +1418,28 @@ button:focus-visible,input:focus-visible{outline:2px solid #ffb86b;outline-offse
 .handle:active{cursor:grabbing}
 
 /* type */
-header{position:absolute;top:0;left:0;padding:calc(22px + env(safe-area-inset-top)) 24px 0;z-index:2;text-shadow:0 2px 12px #000;opacity:0;transition:opacity 2s ease .6s}
-.open header{opacity:1}
+.nav{position:absolute;top:0;left:0;right:0;z-index:11;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:calc(12px + env(safe-area-inset-top)) 20px 14px;background:linear-gradient(rgba(5,3,2,.85),transparent);text-shadow:0 2px 12px #000;transition:opacity 1s ease}
+.brand{min-width:0}
+.brand h1,.brand p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 h1{margin:0;font:500 clamp(1.1rem,2.6vw,1.6rem)/1.2 'Cormorant Garamond',Georgia,serif;letter-spacing:.06em}
-header p{margin:3px 0 0;font-size:.8rem;color:#e0b982;letter-spacing:.02em}
+.brand p{margin:2px 0 0;font-size:.8rem;color:#e0b982;letter-spacing:.02em}
+
+.admin{position:absolute;inset:0;z-index:12;display:grid;place-items:center;padding:16px;box-sizing:border-box;background:rgba(0,0,0,.75);user-select:text;-webkit-user-select:text;cursor:auto}
+.abox{width:min(460px,100%);max-height:100%;overflow-y:auto;box-sizing:border-box;padding:0 20px 8px;border-radius:18px;background:#120a05;border:1px solid rgba(255,196,130,.16)}
+.abox .dh{padding:18px 0 14px}
+.abox form{display:flex;flex-direction:column;gap:12px}
+.abox label{display:flex;flex-direction:column;gap:5px;font-size:.82rem;color:#d9c2a0}
+.abox input,.abox textarea{font:inherit;font-size:16px;color:#f3e3c8;background:#070403;border:1px solid rgba(255,196,130,.22);border-radius:10px;padding:10px 12px;resize:vertical}
+.go{background:#f3e3c8;color:#1a0e07!important;border:0;border-radius:999px;padding:11px;font-weight:500;cursor:pointer}
+.go:disabled{opacity:.6}
+.tabs{display:flex;gap:8px;margin-bottom:14px}
+.tabs [aria-pressed=true]{background:#ffcf94;color:#1a0e07}
+.now{margin:0;font-size:.82rem;color:#d9c2a0}
+.abox ul{list-style:none;padding:0;margin:16px 0 0}
+.abox li{display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center;padding:12px 0;border-top:1px solid rgba(255,196,130,.14)}
+.abox li p{grid-column:1/-1;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9rem}
+.abox time{font-size:.72rem;color:#b89a70}
+.err{color:#ff9d7a;font-size:.82rem;min-height:1em;margin:10px 0}
 
 .lyrics{position:absolute;left:0;right:0;bottom:calc(158px + env(safe-area-inset-bottom));padding:0 20px;z-index:2;text-align:center;pointer-events:none;opacity:0;transition:opacity 2.4s ease .8s}
 .open .lyrics{opacity:1}
@@ -1374,7 +1455,7 @@ header p{margin:3px 0 0;font-size:.8rem;color:#e0b982;letter-spacing:.02em}
 /* dock */
 .dock{position:absolute;left:0;right:0;bottom:0;padding:0 12px calc(12px + env(safe-area-inset-bottom));z-index:4;display:flex;justify-content:center;transition:opacity 1s ease,transform 1s ease;opacity:0;pointer-events:none}
 .open .dock{opacity:1;pointer-events:auto;transition-delay:.8s}
-.idle .dock,.idle header{opacity:0;pointer-events:none;transition-delay:0s}
+.idle .dock,.idle .nav{opacity:0;pointer-events:none;transition-delay:0s}
 .idle .dock{transform:translateY(10px)}
 .bar{width:min(880px,100%);box-sizing:border-box;padding:10px 14px 8px;border-radius:16px;background:rgba(16,9,5,.6);backdrop-filter:blur(16px) saturate(1.2);-webkit-backdrop-filter:blur(16px) saturate(1.2);border:1px solid rgba(255,196,130,.12);box-shadow:0 10px 40px rgba(0,0,0,.6)}
 .seekrow{display:flex;align-items:center;gap:10px;font-size:.72rem;color:#d9c2a0;font-variant-numeric:tabular-nums}
@@ -1401,7 +1482,7 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
 .vol input,.pop input[type=range]{--pct:100%}
 
 /* lyrics drawer / bottom sheet */
-.drawer{position:absolute;top:0;right:0;bottom:0;width:min(400px,100%);z-index:6;display:flex;flex-direction:column;background:rgba(10,6,3,.84);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-left:1px solid rgba(255,196,130,.12);
+.drawer{position:absolute;top:0;right:0;bottom:0;width:min(400px,100%);z-index:11;display:flex;flex-direction:column;background:rgba(10,6,3,.84);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-left:1px solid rgba(255,196,130,.12);
   transform:translateX(105%);visibility:hidden;transition:transform .5s cubic-bezier(.2,.7,.2,1),visibility 0s .5s}
 .drawer.show{transform:none;visibility:visible;transition-delay:0s}
 .dh{display:flex;align-items:center;gap:8px;padding:calc(16px + env(safe-area-inset-top)) 18px 10px}
@@ -1428,7 +1509,7 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
 .card dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:0 0 16px;font-size:.85rem}
 .card dt{color:#ffcf94}.card dd{margin:0;color:#d9c2a0}
 
-.toast{position:absolute;left:50%;top:calc(20px + env(safe-area-inset-top));transform:translate(-50%,-12px);z-index:9;padding:9px 16px;border-radius:999px;background:rgba(243,227,200,.95);color:#1a0e07;font-size:.82rem;opacity:0;pointer-events:none;transition:opacity .3s,transform .3s}
+.toast{position:absolute;left:50%;top:calc(70px + env(safe-area-inset-top));transform:translate(-50%,-12px);z-index:9;padding:9px 16px;border-radius:999px;background:rgba(243,227,200,.95);color:#1a0e07;font-size:.82rem;opacity:0;pointer-events:none;transition:opacity .3s,transform .3s}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 
 /* start screen */
@@ -1450,7 +1531,7 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
 @media(max-height:480px){
   .lyrics{bottom:calc(120px + env(safe-area-inset-bottom))}
   .cur{font-size:calc(clamp(1.4rem,4.5vw,2.2rem)*var(--ls,1))}
-  header{display:none}
+  .brand p{display:none}
 }
 @media(prefers-reduced-motion:reduce){
   .breathe,.grain,.spark{animation:none!important}

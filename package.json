@@ -10,7 +10,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@netlify/blobs": "^11.1.15",
     "@tailwindcss/vite": "^4.3.5",
+    "@vercel/blob": "^3.0.1",
     "framer-motion": "^15.0.3",
     "lucide-react": "^1.92.0",
     "react": "^19.3.1",
