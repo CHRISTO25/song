@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { songMetadata, lyricsData } from "./lyricsData";
 import Admin from "./Admin";
+import { drawWhale, drawBird, creatureSounds } from "./Creatures";
 
 /*
   CANDLELIGHT  -  next level edition
@@ -17,7 +18,7 @@ import Admin from "./Admin";
     - Candle physics: the flame leans, gutters and the light swings like a pendulum when you drag the candle
     - Blow out: tap the candle / press C / (optional) blow into your microphone. Flame bends, snuffs,
       ember glows on the wick and a curling smoke wisp rises. Tap again to relight with a match
-    - Shadow play on the wall, cast from the real light position: deer, swaying flowers, dancing doll
+    - Shadow play on the wall, cast from the real light position: swimming whale, flying bird (with their calls), dancing doll
     - Rain on the air + drops sliding on glass that catch the candle light, rain sound, thunder + lightning
     - Working gramophone: spinning record with sheen, tonearm tracks the song, horn pulses, sound rings, notes
     - Vinyl crackle, synthesized sound effects (Web Audio, no files needed)
@@ -65,8 +66,8 @@ const defaultPos = (W, H) => (W < H * 0.9 ? { x: 0.8, y: 0.5 } : { x: 0.85, y: 0
 /* where the (invisible) objects that cast shadows sit on the wall */
 const layoutAnchors = (W, H) =>
   W < H * 0.9
-    ? { deer: { x: 0.3, y: 0.6, h: 0.28 * H }, flower: { x: 0.7, y: 0.48, h: 0.22 * H }, doll: { x: 0.3, y: 0.32, h: 0.2 * H } }
-    : { deer: { x: 0.2, y: 0.8, h: 0.5 * H }, flower: { x: 0.47, y: 0.88, h: 0.38 * H }, doll: { x: 0.66, y: 0.86, h: 0.36 * H } };
+    ? { whale: { x: 0.42, y: 0.44, w: 0.6 * W }, bird: { x: 0.5, y: 0.21, w: 0.24 * W }, doll: { x: 0.3, y: 0.6, h: 0.2 * H } }
+    : { whale: { x: 0.26, y: 0.56, w: Math.min(0.36 * W, 0.75 * H) }, bird: { x: 0.5, y: 0.24, w: Math.min(0.13 * W, 0.26 * H) }, doll: { x: 0.66, y: 0.86, h: 0.36 * H } };
 
 /* =========================================================
    Sound effects, synthesized live with Web Audio (no files)
@@ -508,74 +509,6 @@ function drawGramophone(cx, X, Y, sc, t, spin, prog, eng, lvl, lf, L, Iu) {
 /* =========================================================
    Shadow silhouettes (drawn black into a low-res buffer, unit coordinates, feet at y = 0)
    ========================================================= */
-function shDeer(c, t) {
-  c.save(); c.scale(1, 1 + Math.sin(t * 1.3) * 0.003);
-  c.beginPath();
-  c.moveTo(-30, -44);
-  c.quadraticCurveTo(-8, -54, 16, -50);
-  c.quadraticCurveTo(26, -56, 30, -70);
-  c.quadraticCurveTo(32, -76, 38, -76);
-  c.quadraticCurveTo(46, -72, 50, -66);
-  c.quadraticCurveTo(50, -62, 44, -62);
-  c.quadraticCurveTo(36, -62, 32, -60);
-  c.quadraticCurveTo(28, -48, 24, -36);
-  c.quadraticCurveTo(20, -30, 12, -30);
-  c.quadraticCurveTo(-8, -26, -22, -32);
-  c.quadraticCurveTo(-34, -34, -33, -44);
-  c.closePath(); c.fill();
-  const leg = (pts, ws) => { for (let i = 0; i < pts.length - 1; i++) { c.lineWidth = ws[i]; c.beginPath(); c.moveTo(pts[i][0], pts[i][1]); c.lineTo(pts[i + 1][0], pts[i + 1][1]); c.stroke(); } };
-  leg([[16, -34], [19, -17], [18, -3]], [7, 4]);
-  leg([[8, -33], [6, -16], [8, -3]], [6, 3.6]);
-  leg([[-22, -40], [-17, -24], [-27, -13], [-25, -2]], [11, 6, 3.6]);
-  leg([[-14, -38], [-9, -24], [-14, -13], [-13, -2]], [10, 5.5, 3.4]);
-  c.save(); c.translate(-33, -46); c.rotate(-0.3 + Math.sin(t * 2.2) * 0.12); c.beginPath(); c.ellipse(0, -2, 3, 6, 0, 0, 6.283); c.fill(); c.restore();
-  const twitch = Math.sin(t * 0.37) > 0.96 ? -0.35 : 0;
-  c.save(); c.translate(31, -75); c.rotate(-0.7 + Math.sin(t * 0.9) * 0.05 + twitch); c.beginPath(); c.ellipse(0, -5, 3, 8, 0, 0, 6.283); c.fill(); c.restore();
-  c.save(); c.translate(35, -75); c.rotate(0.1 + Math.sin(t * 0.8 + 1) * 0.05); c.beginPath(); c.ellipse(0, -5, 2.6, 7, 0, 0, 6.283); c.fill(); c.restore();
-  c.lineWidth = 2.6;
-  [[[36, -77], [31, -90], [26, -104], [24, -120]], [[31, -90], [41, -99], [44, -111]], [[27, -102], [15, -107], [11, -118]], [[25, -112], [33, -119], [36, -130]],
-    [[39, -77], [41, -92], [47, -106], [52, -121]], [[41, -92], [31, -99], [28, -108]], [[46, -104], [57, -108], [61, -118]]].forEach((p) => {
-    c.beginPath(); p.forEach((q, i) => (i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]))); c.stroke();
-  });
-  c.restore();
-}
-
-function shBlossom(c, x, y, r, type, rot) {
-  c.save(); c.translate(x, y); c.rotate(rot);
-  if (type === 0) { /* daisy */
-    for (let i = 0; i < 10; i++) { c.save(); c.rotate((i / 10) * 6.283); c.beginPath(); c.ellipse(0, -r * 0.8, r * 0.26, r * 0.62, 0, 0, 6.283); c.fill(); c.restore(); }
-    c.beginPath(); c.arc(0, 0, r * 0.5, 0, 6.283); c.fill();
-  } else if (type === 1) { /* tulip */
-    c.beginPath(); c.moveTo(-r * 0.7, -r * 0.2); c.quadraticCurveTo(-r * 0.8, r * 0.9, 0, r * 0.95); c.quadraticCurveTo(r * 0.8, r * 0.9, r * 0.7, -r * 0.2);
-    c.lineTo(r * 0.35, -r * 1.2); c.lineTo(0, -r * 0.35); c.lineTo(-r * 0.35, -r * 1.2); c.closePath(); c.fill();
-  } else if (type === 2) { /* star lily */
-    for (let i = 0; i < 6; i++) { c.save(); c.rotate((i / 6) * 6.283); c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(r * 0.5, -r * 0.5, 0, -r * 1.3); c.quadraticCurveTo(-r * 0.5, -r * 0.5, 0, 0); c.fill(); c.restore(); }
-  } else { c.beginPath(); c.ellipse(0, 0, r * 0.4, r * 0.6, 0, 0, 6.283); c.fill(); }
-  c.restore();
-}
-
-function shFlowers(c, t, wind) {
-  c.beginPath(); c.moveTo(-9, -62); c.bezierCurveTo(-26, -48, -30, -22, -18, -2); c.lineTo(18, -2); c.bezierCurveTo(30, -22, 26, -48, 9, -62); c.closePath(); c.fill();
-  c.fillRect(-11, -67, 22, 6);
-  const stems = [{ a: -0.75, l: 48, ph: 0, ty: 0 }, { a: -0.4, l: 64, ph: 1, ty: 1 }, { a: -0.1, l: 78, ph: 2.1, ty: 2 }, { a: 0.25, l: 70, ph: 3.2, ty: 0 }, { a: 0.6, l: 56, ph: 4.4, ty: 1 }, { a: 0.9, l: 40, ph: 5.1, ty: 3 }];
-  c.lineCap = "round";
-  stems.forEach((st) => {
-    const sw = Math.sin(t * 1.1 + st.ph) * 4 + wind * 5;
-    const p0 = [0, -62], p2 = [Math.sin(st.a) * st.l + sw, -62 - Math.cos(st.a) * st.l], p1 = [Math.sin(st.a) * st.l * 0.15, -62 - Math.cos(st.a) * st.l * 0.6];
-    const q = (u) => [(1 - u) * (1 - u) * p0[0] + 2 * (1 - u) * u * p1[0] + u * u * p2[0], (1 - u) * (1 - u) * p0[1] + 2 * (1 - u) * u * p1[1] + u * u * p2[1]];
-    c.lineWidth = 2.2; c.beginPath(); c.moveTo(p0[0], p0[1]); c.quadraticCurveTo(p1[0], p1[1], p2[0], p2[1]); c.stroke();
-    [0.4, 0.65].forEach((u, i) => {
-      const [x, y] = q(u), side = i % 2 ? 1 : -1;
-      c.save(); c.translate(x, y); c.rotate(side * 0.9 + st.a * 0.3 + Math.sin(t * 1.4 + st.ph) * 0.08); c.beginPath(); c.ellipse(side * 6, 0, 7, 2.6, 0, 0, 6.283); c.fill(); c.restore();
-    });
-    shBlossom(c, p2[0], p2[1], 9, st.ty, st.a * 0.6 + sw * 0.03);
-  });
-  for (let i = 0; i < 6; i++) { /* drifting petals */
-    const ph = i * 1.7, y = -150 + ((t * 12 + ph * 40) % 150), x = Math.sin(t * 0.6 + ph) * 40 + (i - 3) * 14;
-    c.save(); c.translate(x, y); c.rotate(t * 0.8 + ph); c.beginPath(); c.ellipse(0, 0, 4, 2, 0, 0, 6.283); c.fill(); c.restore();
-  }
-}
-
 function shDoll(c, ph, amp) {
   /* pedestal (a little music box) */
   c.fillRect(-34, -14, 68, 14); c.beginPath(); c.ellipse(0, -14, 34, 5, 0, 0, 6.283); c.fill();
@@ -646,7 +579,7 @@ export default function App() {
   const [toast, setToast] = useState("");
   const [S, setS] = useState(() => ({
     ambient: 0.14, dust: true, grain: true, parallax: true, size: 1,
-    rain: 0.55, shadows: 0.85, rainSound: true, thunder: true, vinyl: true, gramophone: true, mic: false,
+    rain: 0.55, shadows: 0.85, rainSound: true, thunder: true, vinyl: true, creatures: true, gramophone: true, mic: false,
     ...store.get("settings", {}),
   }));
 
@@ -876,7 +809,7 @@ export default function App() {
       /* shadow play: silhouettes projected from the real light position */
       if (S0.shadows > 0 && Iu > 0.03) {
         dollPh += dt * (pl ? 1.4 + lvlS * 5 : 0.15);
-        const dollAmp = pl ? 1 : 0.25, wind = Math.sin(t * 0.5) * 0.5 + S0.rain * 0.5;
+        const dollAmp = pl ? 1 : 0.25;
         const Lt = layoutAnchors(W, H);
         sx.setTransform(1, 0, 0, 1, 0, 0); sx.clearRect(0, 0, sh.width, sh.height);
         sx.fillStyle = "#000"; sx.strokeStyle = "#000"; sx.lineCap = "round"; sx.lineJoin = "round"; sx.filter = "blur(1.6px)";
@@ -886,14 +819,17 @@ export default function App() {
           sx.setTransform(SC, 0, 0, SC, 0, 0);
           sx.translate(ax + dx * k, ay + dy * k * 0.5);
           sx.transform(1, 0, -clamp(dx / (H * 1.4), -0.45, 0.45), 1, 0, 0);
-          const sc2 = (o.h / unit) * (1 + 0.45 * near); sx.scale(sc2, sc2);
+          const sc2 = ((o.w || o.h) / unit) * (1 + 0.45 * near); sx.scale(sc2, sc2);
           fn();
         };
-        put(Lt.deer, 0.3, 130, () => shDeer(sx, t));
-        put(Lt.flower, 0.45, 150, () => shFlowers(sx, t, wind));
+        put(Lt.whale, 0.2, 220, () => drawWhale(sx, t, dollAmp));
+        put(Lt.bird, 0.35, 110, () => drawBird(sx, t, dollAmp));
         put(Lt.doll, 0.4, 114, () => shDoll(sx, dollPh, dollAmp));
         cx.save(); cx.globalAlpha = clamp(S0.shadows * 0.62 * Iu, 0, 0.7); cx.imageSmoothingEnabled = true; cx.drawImage(sh, 0, 0, W, H); cx.restore();
       } else dollPh += dt * 0.15;
+
+      /* whale song and bird chirps: only while their shadows can be seen */
+      creatureSounds(sfx?.ctx, t, S0.creatures && S0.shadows > 0 && openRef.current && on > 0.3, api.muted ? 0 : api.volume);
 
       /* rain falling through the air, lit by the candle */
       const nR = Math.round(streaks.length * clamp(S0.rain, 0, 1));
@@ -1310,6 +1246,7 @@ export default function App() {
         <label>Rain<input type="range" min="0" max="1" step="0.05" value={S.rain} onChange={set("rain")} /></label>
         <label>Shadow play<input type="range" min="0" max="1" step="0.05" value={S.shadows} onChange={set("shadows")} /></label>
         <label className="row"><input type="checkbox" checked={S.gramophone} onChange={set("gramophone")} />Gramophone</label>
+        <label className="row"><input type="checkbox" checked={S.creatures} onChange={set("creatures")} />Whale and bird sounds</label>
         <label className="row"><input type="checkbox" checked={S.rainSound} onChange={set("rainSound")} />Rain sound</label>
         <label className="row"><input type="checkbox" checked={S.thunder} onChange={set("thunder")} />Thunder and lightning</label>
         <label className="row"><input type="checkbox" checked={S.vinyl} onChange={set("vinyl")} />Vinyl crackle</label>
